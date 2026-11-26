@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Traphaco — Phân tích kênh phân phối</title>
+<style>
+/* ============ TOKENS ============
+   Canvas thiết kế cố định 1920×1080 (16:9); #stage được scale vừa khung nhìn.
+   Mọi chữ trong canvas ≥ 26px. */
+:root{
+  --cream:#FBF8EF; --cream2:#F2ECDB; --green:#087B52; --forest:#0F3A2D; --mint:#CFE6D8;
+  --gold:#C9A55C; --gold-d:#8F6E27; --ink:#0F3A2D; --ink-soft:#43665A;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  --sans:"Aptos","Segoe UI",system-ui,-apple-system,sans-serif;
+  --t-body:34px; --t-sm:28px; --t-min:26px; --t-lg:46px; --t-h2:84px; --t-hero:176px;
+  --ease:cubic-bezier(.22,1,.36,1); --s:1;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:radial-gradient(ellipse at 18% 8%,#fff 0,var(--cream) 42%,var(--cream2) 100%);color:var(--ink);font:400 var(--t-body)/1.4 var(--sans);transition:background .8s}
+body[data-part="1"]{background:radial-gradient(ellipse at 18% 8%,#fff 0,#FBF4DF 42%,#EFE2BD 100%)}
+body[data-part="2"]{background:radial-gradient(ellipse at 18% 8%,#fff 0,#F1F6F0 42%,#D6E7DD 100%)}
+body[data-part="3"]{background:radial-gradient(ellipse at 18% 8%,#fff 0,#F6F6EA 42%,#E3EBD9 100%)}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#orb{position:fixed;left:0;top:0;width:0;height:0;z-index:0;pointer-events:none;background:radial-gradient(circle at 30% 30%,rgba(207,230,216,.8),rgba(201,165,92,.22));opacity:.28}
+#stage{position:fixed;left:50%;top:50%;width:1920px;height:1080px;margin:-540px 0 0 -960px;transform:scale(var(--s));transform-origin:50% 50%;z-index:1}
+.scene{position:absolute;inset:0;padding:72px 110px 72px;visibility:hidden;display:grid}
+.scene.active{visibility:visible}
+[hidden]{display:none!important}
+h1,h2,h3{font-family:var(--serif);font-weight:700;line-height:1.04;letter-spacing:-.015em}
+h2{font-size:var(--t-h2)}
+em{font-style:italic;color:var(--green)}
+.eyebrow{font:600 var(--t-min)/1 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--gold-d);display:flex;align-items:center;gap:18px}
+.eyebrow::before{content:"";width:56px;height:3px;background:var(--gold);display:block}
+.btn{all:unset;cursor:pointer;background:var(--green);color:#fff;padding:.5em 1.6em;border-radius:99px;font:600 var(--t-body) var(--sans);transition:transform .25s,background .25s}
+.btn:hover{background:var(--forest);transform:translateY(-2px)}
+.btn.ghost{background:transparent;color:var(--green);border:2px solid var(--green)}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.note{font-size:var(--t-min);color:var(--ink-soft);line-height:1.35}
+.note b{color:var(--gold-d);font-weight:700}
+
+/* ===== ẢNH: bo góc & tỷ lệ đồng nhất ===== */
+.ph{position:relative;overflow:hidden;border-radius:30px;background:linear-gradient(135deg,var(--forest),var(--green));box-shadow:0 30px 60px -30px rgba(15,58,45,.45)}
+.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.ph::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);pointer-events:none}
+.ph.noimg::before{content:"";position:absolute;right:-8%;top:-14%;width:60%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(201,165,92,.55),transparent 70%)}
+
+/* ===== MỞ ĐẦU ===== */
+.s-opening{grid-template-columns:1.05fr .95fr;gap:90px;align-items:center}
+.s-opening h1{font-size:var(--t-hero);line-height:.92}
+.s-opening h1 span{display:block;font:500 56px/1.15 var(--sans);letter-spacing:0;color:var(--green);margin-top:26px}
+.s-opening .qs{list-style:none;margin:56px 0 40px;display:grid;gap:22px;font-size:40px;line-height:1.25}
+.s-opening .qs b{display:inline-grid;place-items:center;width:62px;height:62px;border-radius:50%;background:var(--gold);color:var(--forest);font-size:var(--t-sm);margin-right:20px;vertical-align:middle}
+.agenda{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:46px;font-size:var(--t-min);font-weight:600}
+.agenda span{padding:10px 24px;border-radius:99px;border:2px solid var(--mint);background:rgba(255,255,255,.6)}
+.s-opening .ph.hero{height:100%;max-height:880px}
+
+/* ===== GAME ===== */
+.s-game{grid-template-columns:480px 1fr;gap:80px;align-items:center}
+.gleft{text-align:center}
+.gleft .gr{font:600 var(--t-sm) var(--sans);color:var(--ink-soft);letter-spacing:.08em}
+.gleft .gs{font:700 200px/.9 var(--serif);color:var(--green)}
+.gleft .gm{font:600 var(--t-sm) var(--sans);color:var(--gold-d)}
+.gdots{display:flex;gap:14px;justify-content:center;margin-top:34px}
+.gdots i{width:26px;height:26px;border-radius:50%;background:var(--mint);display:block}
+.gdots i.ok{background:var(--green)}.gdots i.no{background:#C9684A}.gdots i.cur{background:var(--gold)}
+#game h2{font-size:84px;margin-bottom:24px}
+#game .lead{font-size:40px;line-height:1.3;color:var(--ink-soft);max-width:28ch;margin-bottom:44px}
+#game .tag{font:600 var(--t-min) var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--gold-d)}
+.gq{font-size:56px;line-height:1.15;margin:20px 0 34px}
+.opts{display:grid;gap:18px}
+.opt{all:unset;cursor:pointer;display:flex;align-items:center;gap:26px;padding:22px 32px;border-radius:22px;background:rgba(255,255,255,.75);border:2px solid var(--mint);font-size:var(--t-body);line-height:1.25;transition:transform .25s,border-color .25s,background .25s}
+.opt b{flex:none;display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:var(--mint);font-size:var(--t-sm)}
+.opt:hover:not(:disabled),.opt.sel{border-color:var(--green);transform:translateX(6px)}
+.opt.ok{background:var(--green);color:#fff;border-color:var(--green)}.opt.ok b{background:#fff;color:var(--green)}
+.opt.no{background:#F7E2DB;border-color:#C9684A}
+.fb{margin-top:26px;font-size:var(--t-sm);line-height:1.35}
+.fb p{margin-bottom:12px}
+.fb .btns,#game .btns{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px}
+.fb .why{color:var(--ink-soft)}
+#game .final{font:700 220px/1 var(--serif);color:var(--green)}
+#game .final small{font-size:80px;color:var(--gold-d)}
+#game .gend{font-size:var(--t-sm);line-height:1.4;max-width:52ch;margin:18px 0 10px;color:var(--ink-soft)}
+.quit{all:unset;cursor:pointer;display:block;margin-top:24px;font-size:var(--t-min);color:var(--ink-soft)}
+
+/* ===== ÔN TẬP ===== */
+.s-rv{grid-template-rows:auto 1fr;gap:24px;align-content:start;padding-bottom:56px}
+.rvhead .eyebrow{margin-bottom:24px}
+.rvhead h2{font-size:76px;max-width:22ch}
+.rvsub{font-size:38px;line-height:1.3;color:var(--ink-soft);margin-top:22px;max-width:36ch}
+.rvbody{display:grid;align-content:center;gap:46px}
+.chain{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.chain .n{flex:1;text-align:center;font:700 52px/1.1 var(--serif);padding:34px 14px;border-bottom:5px solid var(--gold)}
+.chain .ar{font-size:60px;color:var(--gold);flex:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:80px}
+.two h3{font-size:50px;margin-bottom:18px;color:var(--green)}
+.two .pills{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.two .pills span{padding:8px 24px;border-radius:99px;background:var(--mint);font-weight:600;font-size:var(--t-sm)}
+.two p{font-size:var(--t-body);line-height:1.4;color:var(--ink-soft)}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:70px;align-items:stretch}
+.cmp .col{padding-top:26px;border-top:6px solid var(--mint)}
+.cmp .col.v{border-color:var(--gold)}
+.cmp .lab{font:600 var(--t-min) var(--sans);letter-spacing:.16em;color:var(--gold-d);margin-bottom:26px}
+.cmp .core{font:700 62px/1.1 var(--serif);margin-bottom:16px}
+.cmp .sub{font-size:var(--t-body);color:var(--ink-soft);line-height:1.35}
+.chain.sm .n{font-size:44px;padding:20px 8px}
+.ben{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.ben span{padding:8px 24px;border-radius:99px;background:var(--gold);color:var(--forest);font-weight:600;font-size:var(--t-sm)}
+.nums{display:grid;gap:0}
+.nums .r{display:grid;grid-template-columns:150px 1fr;gap:34px;align-items:baseline;padding:30px 0;border-top:2px solid rgba(15,58,45,.14)}
+.nums .r:last-child{border-bottom:2px solid rgba(15,58,45,.14)}
+.nums .r i{font:italic 700 96px/1 var(--serif);color:var(--gold)}
+.nums .r b{display:block;font:700 54px/1.1 var(--serif);margin-bottom:6px}
+.nums .r span{font-size:var(--t-body);color:var(--ink-soft);line-height:1.35}
+.nums.three .r{padding:24px 0;grid-template-columns:300px 1fr}
+.nums.four .r{padding:10px 0}.nums.four .r i{font-size:68px}.nums.four .r b{font-size:44px}
+.strip{font-size:var(--t-body);color:var(--ink-soft);border-left:6px solid var(--gold);padding-left:26px}
+.strip b{color:var(--ink)}
+
+/* ===== MỞ ĐẦU PHẦN PHÂN TÍCH / Q2 ===== */
+.s-section{grid-template-columns:.9fr 1.1fr;gap:90px;align-items:center;padding-right:0}
+.s-section h2{font-size:112px;line-height:.98;margin:34px 0 40px}
+.s-section .lead{font-size:44px;line-height:1.3;color:var(--ink-soft);max-width:19ch}
+.s-section .q{margin-top:50px;display:grid;gap:18px;font-size:40px}
+.s-section .q div{display:flex;gap:22px;align-items:center}
+.s-section .q b{flex:none;display:grid;place-items:center;width:62px;height:62px;border-radius:50%;background:var(--gold);color:var(--forest);font-size:var(--t-sm)}
+.s-section .ph{height:100%;max-height:936px;border-radius:30px 0 0 30px;margin-top:-72px;margin-bottom:-72px;max-height:none;height:1080px}
+
+/* ===== SƠ ĐỒ MẠNG LƯỚI ===== */
+.s-network{grid-template-rows:auto 1fr;gap:6px;padding-top:56px;padding-bottom:40px}
+.s-network h2{font-size:68px}
+.s-network svg{width:100%;height:100%;min-height:0;display:block}
+.edge .eb{stroke:rgba(15,58,45,.35);stroke-width:3;fill:none}
+.edge.l .eb{stroke:var(--gold);stroke-dasharray:10 8;stroke-width:3.5}
+.edge.t .eb{stroke:rgba(15,58,45,.28);stroke-dasharray:3 9;stroke-linecap:round}
+.edge .ef{display:none}.edge .hit{display:none}
+.pkt{fill:var(--green)}
+.node rect{fill:#fff;stroke:var(--mint);stroke-width:3;filter:drop-shadow(0 8px 14px rgba(15,58,45,.14))}
+.node text{font:600 28px var(--sans);fill:var(--forest);text-anchor:middle;pointer-events:none}
+.node.tier1 rect{fill:var(--forest);stroke:var(--forest)}.node.tier1 text{fill:#fff;font:700 40px var(--serif)}
+.node.tier2 rect{stroke:var(--green);fill:#F0F7F2}
+.node.logi rect{stroke:var(--gold);stroke-dasharray:10 7;fill:#FFF8E6}
+.node.tier3 rect{fill:var(--green);stroke:var(--green)}.node.tier3 text{fill:#fff}
+.node.tier4 rect{fill:#fff}
+.dim{opacity:.14;transition:opacity .35s}
+svg [data-b]{transition:opacity .35s}
+.legend{font-size:var(--t-min);color:var(--ink-soft);display:flex;gap:40px;align-items:center;justify-content:flex-end}
+.legend span{display:inline-flex;align-items:center;gap:12px}
+.legend i{display:inline-block;width:44px;height:0;border-top:4px solid var(--green)}
+.legend i.d{border-top:4px dashed var(--gold)}.legend i.t{border-top:4px dotted rgba(15,58,45,.5)}
+.nhead{display:flex;justify-content:space-between;align-items:flex-end;gap:40px}
+
+/* ===== SLIDE CÓ ẢNH BÊN PHẢI (chung) ===== */
+.s-split{grid-template-columns:1.12fr .88fr;gap:80px;align-items:center}
+.s-split .txt h2{font-size:80px;margin:26px 0 38px;max-width:15ch}
+.s-split .ph{height:100%;max-height:900px}
+.routes{display:grid;gap:30px;margin:6px 0 36px}
+.route{padding-left:28px;border-left:6px solid var(--gold)}
+.route .path{display:flex;align-items:center;flex-wrap:wrap;gap:12px 14px;font:700 40px/1.15 var(--serif)}
+.route .path .arr{color:var(--gold);font-size:44px}
+.route .path .hl{color:#fff;background:var(--green);padding:2px 16px;border-radius:14px;font-size:38px}
+.route p{font-size:var(--t-sm);color:var(--ink-soft);margin-top:10px;line-height:1.35}
+.stats3{display:grid;grid-template-columns:repeat(3,auto);gap:46px;margin-top:20px;justify-content:start}
+.stats3 div b{display:block;font:700 76px/1 var(--serif);color:var(--green)}
+.stats3 div span{font-size:var(--t-min);color:var(--ink-soft)}
+
+/* chuỗi + online: hai cột ảnh */
+.s-duo{grid-template-rows:auto 1fr auto;gap:30px}
+.s-duo h2{font-size:72px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:60px;min-height:0}
+.duo .it{display:grid;grid-template-rows:1fr auto;gap:26px;min-height:0}
+.duo .ph{min-height:0}
+.duo .big{font:700 110px/1 var(--serif);color:var(--green)}
+.duo .big small{font:600 var(--t-sm) var(--sans);color:var(--gold-d);margin-left:16px;letter-spacing:.02em}
+.duo h3{font-size:50px;margin-bottom:8px}
+.duo p{font-size:var(--t-body);color:var(--ink-soft);line-height:1.3}
+
+/* logistics timeline */
+.s-logi{grid-template-rows:auto 1fr auto;gap:30px}
+.s-logi h2{font-size:84px;max-width:17ch;margin-top:22px}
+.tline{display:grid;grid-template-columns:repeat(4,1fr);gap:0;align-self:center;position:relative}
+.tline::before{content:"";position:absolute;left:0;right:0;top:20px;height:4px;background:linear-gradient(90deg,var(--gold),var(--green))}
+.tline .st{position:relative;padding:66px 34px 0 0}
+.tline .st::before{content:"";position:absolute;left:0;top:6px;width:32px;height:32px;border-radius:50%;background:var(--cream);border:6px solid var(--green)}
+.tline .st:last-child::before{background:var(--gold);border-color:var(--gold)}
+.tline b{display:block;font:700 56px/1.05 var(--serif);margin-bottom:12px}
+.tline span{font-size:var(--t-body);color:var(--ink-soft);line-height:1.3}
+.logifoot{display:grid;grid-template-columns:repeat(3,1fr);gap:50px;border-top:2px solid rgba(15,58,45,.14);padding-top:30px}
+.logifoot b{display:block;font:700 66px/1 var(--serif);color:var(--green);margin-bottom:6px}
+.logifoot span{font-size:var(--t-sm);color:var(--ink-soft);line-height:1.3}
+
+/* kết luận Q1 */
+.s-a1{grid-template-rows:auto 1fr;gap:40px;align-content:start}
+.s-a1 h2{font-size:80px;margin-top:22px}
+.a1grid{display:grid;grid-template-columns:1fr 1fr;gap:90px;align-items:center}
+.a1grid .ans{font-size:40px;line-height:1.35;display:grid;gap:30px}
+.a1grid .ans div{padding-left:28px;border-left:6px solid var(--gold)}
+.a1grid .ans div:first-child{border-color:var(--green)}
+.bar2{display:flex;height:150px;border-radius:24px;overflow:hidden;font:700 50px/150px var(--serif);color:#fff}
+.bar2 .o{background:var(--green);padding-left:34px;width:90%}.bar2 .e{background:var(--gold);color:var(--forest);width:10%;text-align:center;font-size:36px}
+.bar2cap{display:flex;justify-content:space-between;margin-top:22px;font-size:var(--t-sm);color:var(--ink-soft)}
+.bar2cap span:last-child{text-align:right}
+
+/* ===== YẾU TỐ (Q2) ===== */
+.s-fac{grid-template-columns:1.1fr .9fr;gap:70px;align-items:stretch}
+.fl{display:flex;flex-direction:column;gap:22px;min-height:0}
+.fl .msg{font-size:68px;line-height:1.05;max-width:17ch}
+.fl .th{font-size:var(--t-body);color:var(--ink-soft);line-height:1.3}
+.viz{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center}
+.viz .cap{font-size:var(--t-min);color:var(--ink-soft);margin-top:10px;line-height:1.3}
+.chart{width:100%;height:auto;display:block}
+.chart .cl{font:600 24px var(--sans);fill:var(--ink);text-anchor:end}
+.chart .cv{font:700 26px var(--sans);fill:var(--forest)}
+.chart .cb{fill:var(--mint)}.chart .cb.hl{fill:var(--green)}
+.pm{display:grid;grid-template-columns:1.25fr 1fr;font-size:var(--t-min);line-height:1.2}
+.pm>div{padding:11px 14px;border-bottom:2px solid rgba(15,58,45,.12)}
+.pm .h{font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gold-d);border-bottom:3px solid var(--gold)}
+.pm .n{font-weight:700;font-size:28px}
+.arena{display:grid;grid-template-columns:.8fr 1fr 1fr;font-size:var(--t-min);line-height:1.2}
+.arena>div{padding:15px 14px;border-bottom:2px solid rgba(15,58,45,.12)}
+.arena .h{font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gold-d);border-bottom:3px solid var(--gold)}
+.arena .a{font-weight:700;font-size:28px;color:var(--green)}
+.fr{display:flex;flex-direction:column;gap:22px;min-height:0}
+.fr .ph{flex:1;min-height:0}
+.keys{display:grid;gap:0}
+.keys div{font:700 40px/1.12 var(--serif);padding:20px 0 20px 26px;border-left:6px solid var(--gold)}
+.keys div+div{border-left-color:var(--green)}
+
+/* tổng hợp */
+.s-syn{grid-template-rows:auto 1fr;gap:20px;align-content:start}
+.s-syn h2{font-size:70px;max-width:24ch}
+.s-syn .note{margin-top:14px}
+.synth{width:100%;height:100%;display:block}
+.synth text{font:600 22px var(--sans);fill:var(--forest);text-anchor:middle}
+.synth .hd{font:700 25px var(--serif)}
+.sb2 rect{fill:#fff;stroke:var(--mint);stroke-width:2.5}
+.sc2 rect{fill:#F0F7F2;stroke:var(--green);stroke-width:2.5}
+.sc3 rect{fill:var(--forest)}.sc3 text{fill:#fff}.sc3 .hd{fill:var(--gold)}
+.sa{fill:none;stroke:var(--green);stroke-width:3}
+
+/* ===== ĐÁNH GIÁ ===== */
+.s-cols{grid-template-rows:auto 1fr;gap:30px;align-content:start}
+.s-cols h2{font-size:82px;margin-top:22px}
+.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:70px;align-self:center}
+.cols3 .c{border-top:6px solid var(--green);padding-top:30px}
+.cols3.gold .c{border-color:var(--gold)}
+.cols3 .fig.tx{font-size:84px;line-height:1.5}
+.cols3 .fig{font:700 124px/1 var(--serif);color:var(--green);letter-spacing:-.02em}
+.cols3.gold .fig{color:var(--gold-d)}
+.cols3 .nm{font:700 46px/1.12 var(--serif);margin:22px 0 14px}
+.cols3 .ln{font-size:var(--t-body);color:var(--ink-soft);line-height:1.3}
+.s-opp{grid-template-rows:auto 1fr auto;gap:26px}
+.s-opp h2{font-size:70px;margin-top:20px}
+.orows{display:grid;gap:0;align-content:center}
+.orow{display:grid;grid-template-columns:.95fr 1fr 1fr 1fr;gap:44px;padding:40px 0;border-top:2px solid rgba(15,58,45,.14);align-items:start}
+.orow:last-child{border-bottom:2px solid rgba(15,58,45,.14)}
+.orow .t{font:700 44px/1.1 var(--serif);display:flex;gap:18px}
+.orow .t i{font-style:normal;color:var(--gold);flex:none}
+.orow .k{font-size:var(--t-min);font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--gold-d);margin-bottom:6px}
+.orow p{font-size:32px;line-height:1.3}
+.orow .g p{color:var(--green);font-weight:600}
+.orow .p p{color:var(--ink-soft)}
+.s-end{grid-template-rows:auto 1fr auto;gap:34px}
+.s-end h2{max-width:1100px!important;font-size:72px;margin-top:20px;max-width:26ch;line-height:1.1}
+.endg{display:grid;grid-template-columns:1fr 1fr;gap:34px 80px;align-content:center}
+.endg div{padding-left:30px;border-left:6px solid var(--gold);font-size:42px;line-height:1.28}
+.endg div:nth-child(odd){border-color:var(--green)}
+.endg b{display:block;font:600 var(--t-min) var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--gold-d);margin-bottom:6px}
+.finale{font:italic 700 56px/1.15 var(--serif);color:var(--green)}
+
+/* ===== KẾT THÚC ===== */
+.s-closing{place-items:center;text-align:center;align-content:center}
+.s-closing .closing-card{display:grid;justify-items:center;gap:34px}
+.closing-kicker{font:600 var(--t-min) var(--sans);letter-spacing:.3em;color:var(--gold-d)}
+.closing-mark{display:flex;gap:16px}.closing-mark span{width:22px;height:80px;border-radius:99px;background:var(--green)}.closing-mark span:nth-child(2){background:var(--mint);height:110px}.closing-mark span:nth-child(3){background:var(--gold)}
+.s-closing h1{font-size:220px;line-height:.95}
+.s-closing p{font-size:46px;line-height:1.3;color:var(--ink-soft)}
+.s-closing p b{color:var(--ink)}
+.closing-rule{width:260px;height:4px;background:var(--gold)}
+.s-closing small{font-size:var(--t-sm);color:var(--ink-soft)}
+
+/* ===== BỐ CỤC CỘT ẢNH (ôn tập, logistics, trả lời, ưu/nhược điểm, kết luận) ===== */
+.scene.s-ph{grid-template-columns:minmax(0,1fr) 560px;grid-template-rows:none;column-gap:70px;row-gap:0;align-items:stretch}
+.s-ph>.main{display:grid;min-width:0;min-height:0;align-content:start}
+.s-ph>.ph.side{margin:-72px -110px -72px 0;height:1080px;border-radius:30px 0 0 30px;align-self:start}
+.s-rv>.main{grid-template-rows:auto 1fr;gap:22px}
+.s-rv .rvhead h2{font-size:68px;max-width:none}.s-rv .rvsub{font-size:34px;max-width:none}
+.s-rv .chain .n{font-size:38px;padding:22px 6px}.s-rv .chain .ar{font-size:40px}
+.s-rv .two{gap:44px}.s-rv .two h3{font-size:44px}.s-rv .two p{font-size:30px}
+.s-rv .cmp{grid-template-columns:1fr;gap:34px}.s-rv .cmp .core{font-size:52px}
+.s-rv .nums .r{grid-template-columns:120px 1fr}
+.s-logi>.main{grid-template-rows:auto 1fr auto;gap:28px}.s-logi h2{font-size:72px;max-width:none}
+.s-logi .tline b{font-size:38px}.s-logi .tline span{font-size:28px}.s-logi .tline .st{padding-right:16px}
+.s-logi .logifoot{gap:30px}.s-logi .logifoot b{font-size:50px}.s-logi .logifoot span{font-size:27px}
+.s-a1>.main{grid-template-rows:auto 1fr;gap:30px}.s-a1 h2{font-size:72px}
+.s-a1 .a1grid{grid-template-columns:1fr;gap:44px;align-content:center}.s-a1 .ans{font-size:36px;gap:24px}
+.s-cols>.main{grid-template-rows:auto 1fr;gap:20px}.s-cols h2{font-size:72px}
+.s-cols .cols3{grid-template-columns:1fr;gap:0;align-self:center}
+.s-cols .cols3 .c{display:grid;grid-template-columns:330px 1fr;column-gap:36px;align-items:center;padding:30px 0;border-top:4px solid var(--green)}
+.s-cols .cols3.gold .c{border-color:var(--gold)}
+.s-cols .cols3 .fig{grid-row:1/3;font-size:84px}.s-cols .cols3 .fig.tx{font-size:50px;line-height:1.1}
+.s-cols .cols3 .nm{font-size:42px;margin:0 0 6px}.s-cols .cols3 .ln{font-size:30px}
+.s-end>.main{grid-template-rows:auto 1fr auto;gap:28px}.s-end h2{font-size:58px!important;max-width:none!important}
+.s-end .endg{grid-template-columns:1fr;gap:20px}.s-end .endg div{font-size:36px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="fx" aria-hidden="true"></canvas>
+<main id="stage" aria-live="polite"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" onerror="window.__noGsap=true"></script>
+<script>
+/* =====================================================================
+   ENGINE (giữ nguyên logic từ dự án gốc: SceneManager · TimelineController ·
+   Orb · ParticleField · Navigation). Nếu không tải được GSAP thì chuyển cảnh tức thì.
+   ===================================================================== */
+const g = () => window.gsap;
+const TC = {
+  exit(el, dir) {
+    if (!g()) { el.style.visibility = ''; return Promise.resolve(); }
+    return new Promise(res => g().to(el, { autoAlpha: 0, yPercent: -6 * dir, duration: .55, ease: 'power2.in', onComplete: res }));
+  },
+  enter(el, dir) {
+    if (!g()) { el.style.visibility = ''; return Promise.resolve(); }
+    const tl = g().timeline();
+    tl.fromTo(el, { autoAlpha: 0, yPercent: 6 * dir }, { autoAlpha: 1, yPercent: 0, duration: .8, ease: 'power3.out' })
+      .fromTo(el.querySelectorAll('[data-reveal]'), { y: 36 * dir, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: .9, stagger: .12, ease: 'power3.out' }, '-=.45');
+    return new Promise(res => tl.eventCallback('onComplete', res));
+  }
+};
+class Orb {
+  constructor() { this.el = document.createElement('div'); this.el.id = 'orb'; this.el.setAttribute('aria-hidden', 'true'); document.body.prepend(this.el); }
+  moveTo(r, pad = 28) {
+    if (!r || r.width < 4) return;
+    const to = { x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
+    to.borderRadius = Math.min(to.width, to.height) / 2;
+    const G = window.gsap, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (G && !reduce) G.to(this.el, { ...to, duration: 1.1, ease: 'power3.inOut', overwrite: true });
+    else Object.assign(this.el.style, { transform: `translate(${to.x}px,${to.y}px)`, width: to.width + 'px', height: to.height + 'px', borderRadius: to.borderRadius + 'px' });
+  }
+}
+class ParticleField {
+  constructor(canvas, n = 38) {
+    this.c = canvas; this.x = canvas.getContext('2d'); this.n = n; this.boost = 0;
+    this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    addEventListener('resize', () => this.resize()); this.resize();
+    this.p = Array.from({ length: n }, () => this.spawn());
+    if (!this.reduced) requestAnimationFrame(() => this.tick());
+  }
+  resize() { this.c.width = innerWidth; this.c.height = innerHeight; }
+  spawn() { return { x: Math.random() * innerWidth, y: Math.random() * innerHeight, r: 2 + Math.random() * 6, vy: .15 + Math.random() * .3, a: .15 + Math.random() * .25, gold: Math.random() < .15 }; }
+  kick(dir) { this.boost = 7 * dir; }
+  tick() {
+    const { x, c } = this; x.clearRect(0, 0, c.width, c.height);
+    for (const p of this.p) {
+      p.y -= p.vy + this.boost * p.r * .3; if (p.y < -10) { p.y = c.height + 10; p.x = Math.random() * c.width; } else if (p.y > c.height + 10) p.y = -10;
+      x.beginPath(); x.ellipse(p.x, p.y, p.r, p.r * .6, .6, 0, 6.283);
+      x.fillStyle = p.gold ? `rgba(201,165,92,${p.a})` : `rgba(8,123,82,${p.a * .6})`; x.fill();
+    }
+    this.boost *= .93; requestAnimationFrame(() => this.tick());
+  }
+}
+class SceneManager {
+  constructor(stage, scenes, ctx = {}) {
+    this.stage = stage; this.defs = scenes; this.ctx = { ...ctx, manager: this };
+    this.index = -1; this.want = -1; this.busy = false; this.listeners = [];
+    let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { const a = this.current?.def.anchor?.(this.current.el); if (a) this.ctx.orb?.moveTo(a.getBoundingClientRect()); }, 150); });
+    this.els = scenes.map(def => {
+      const el = document.createElement('section');
+      el.className = `scene ${def.className}`; el.id = def.id; el.innerHTML = def.html();
+      stage.append(el); def.mount?.(el, this.ctx); return el;
+    });
+  }
+  get count() { return this.defs.length; }
+  get current() { return this.index < 0 ? null : { def: this.defs[this.index], el: this.els[this.index] }; }
+  onChange(fn) { this.listeners.push(fn); }
+  // Điều hướng theo "đích mong muốn": bấm liên tục không bị mất phím, không chồng chuyển cảnh.
+  async go(i) {
+    if (i < 0 || i >= this.count) return;
+    this.want = i;
+    if (this.busy) return;
+    this.busy = true;
+    try { while (this.want !== this.index) await this._to(this.want); }
+    finally { this.busy = false; }
+  }
+  async _to(i) {
+    const dir = i > this.index ? 1 : -1, prev = this.els[this.index], next = this.els[i], def = this.defs[i];
+    if (prev) {
+      await TC.exit(prev, dir); prev.classList.remove('active');
+      window.gsap?.killTweensOf(prev.querySelectorAll('*'));   // dọn mọi tween còn sót của slide cũ
+      this.defs[this.index].onExit?.(prev, this.ctx);
+    }
+    this.index = i; next.classList.add('active');
+    window.gsap?.set(next, { xPercent: 0, yPercent: 0 });
+    const a = def.anchor?.(next); if (a) this.ctx.orb?.moveTo(a.getBoundingClientRect());
+    this.ctx.fx?.kick(dir);
+    this.listeners.forEach(fn => fn(i, def));
+    def.timeline?.(next, window.gsap, this.ctx);
+    await TC.enter(next, dir);
+    def.onEnter?.(next, this.ctx);
+  }
+  partOf(i) { return this.defs[i]?.part ?? 0; }
+  nextPart() { const cur = this.partOf(Math.max(this.index, 0)), i = this.defs.findIndex(d => (d.part ?? 0) > cur); return i < 0 ? Promise.resolve() : this.go(i); }
+  next() { return this.go((this.busy ? this.want : this.index) + 1); }
+  prev() { return this.go((this.busy ? this.want : this.index) - 1); }
+}
+class Navigation {
+  constructor(manager) {
+    this.m = manager;
+    manager.onChange((_i, def) => { document.body.dataset.part = String(def.part ?? 0); });
+    addEventListener('keydown', e => this.key(e));
+  }
+  key(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat && ['ArrowRight', 'ArrowLeft', ' '].includes(e.key)) { e.preventDefault(); return; }   // giữ phím không lướt hàng loạt
+    const cur = this.m.current;
+    if (cur?.def.handleKey?.(e, cur.el, this.m.ctx)) { e.preventDefault(); document.activeElement?.blur?.(); return; }
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); document.activeElement?.blur?.(); this.m.next(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); document.activeElement?.blur?.(); this.m.prev(); }
+    else if (e.key.toLowerCase() === 'p') { e.preventDefault(); this.m.nextPart(); }
+    else if (e.key.toLowerCase() === 'f') { e.preventDefault(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+  }
+}
+// Canvas 1920×1080 scale vừa khung nhìn (giữ tỷ lệ 16:9)
+const fit = () => document.documentElement.style.setProperty('--s', Math.min(innerWidth / 1920, innerHeight / 1080));
+addEventListener('resize', fit); fit();
+
+/* =====================================================================
+   DỮ LIỆU (chép từ dự án gốc; không thêm số liệu mới)
+   ===================================================================== */
+const U = (id, w = 1600) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=85`;
+// Ảnh thật của Traphaco lấy từ các bài báo (Tuổi Trẻ, Báo Đầu Tư, Báo Nhân Dân); ảnh minh họa chung từ Unsplash làm dự phòng.
+const TT = 'https://cdn2.tuoitre.vn/thumb_w/730/471584752817336320/2026/11/20/';
+const BDT = 'https://media.baodautu.vn/Images/phuongthanh/2026/01/12/';
+const G = {   // ảnh minh họa chung (dự phòng)
+  factory: U('photo-1567789884554-0b844b597180'), warehouse: U('photo-1586528116311-ad8dd3c8310d'), pharmacy: U('photo-1576602976047-174e57a47881'),
+  retail: U('photo-1585435557343-3b092031a831'), online: U('photo-1556742049-0cfed4f6a45d'), hospital: U('photo-1519494026892-80bbd2d6fd0d'),
+  team: U('photo-1559757148-5c350d0d3c56'), market: U('photo-1576091160399-112ba8d25d1d'), product: U('photo-1587854692152-cbe660dbde88'),
+  company: U('photo-1581091226825-a6a2a5aee158'), meeting: U('photo-1517245386807-bb43f82c33c4')
+};
+const PHOTOS = {
+  // Traphaco thật
+  hoinghi: [[TT + 'r3do1332ok-1795179268829555188288.jpg'], 'Traphaco kỷ niệm 54 năm thành lập', 'meeting'],
+  duocsi: [[TT + 'traphaco2011-1795179304296270752363.jpg'], 'Dược sĩ nhà thuốc tham gia chương trình đào tạo của Traphaco', 'pharmacy'],
+  daewoong: [[TT + 'img7418-1-17951793042891142958543.jpg'], 'Traphaco và Daewoong khởi động chuyển giao công nghệ', 'company'],
+  forbes: [[TT + 'traphaco-vinh-du-duoc-vinh-danh-top-50-cong-ty-niem-yet-tot-nhat-forbes-2026-1795179268840377167668.jpg'], 'Traphaco được Forbes Việt Nam vinh danh', 'team'],
+  lab1: [[BDT + '1.jpg'], 'Phòng kiểm nghiệm của Traphaco', 'product'],
+  lab2: [[BDT + '2.jpg'], 'Hệ thống HPLC tại phòng kiểm nghiệm Traphaco', 'company'],
+  sanpham: [['https://cdn.nhandan.vn/images/_L6hs6Ovo3QKwuxEktzpB1jZeIK-u60Ft5XyUBMCbArT1scaOuk9OWqh8mS_A9rmXPrNXuiY0YECkBCUjZhGoA/traphaco-anh-1-786.jpg.avif'], 'Hai dòng sản phẩm chiến lược của Traphaco', 'product'],
+  // minh họa chung
+  factory: [[], 'Nhà xưởng sản xuất', 'factory'], warehouse: [[], 'Kho hàng và logistics', 'warehouse'], pharmacy: [[], 'Quầy thuốc', 'pharmacy'],
+  retail: [[], 'Chuỗi nhà thuốc hiện đại', 'retail'], online: [[], 'Thương mại điện tử', 'online'], hospital: [[], 'Bệnh viện', 'hospital'],
+  team: [[], 'Đội ngũ y tế', 'team'], market: [[], 'Chăm sóc sức khỏe', 'market'], company: [[], 'Sản xuất dược phẩm', 'company'], meeting: [[], 'Trao đổi chuyên môn', 'meeting']
+};
+// Mỗi ảnh có chuỗi nguồn: ảnh thật → ảnh minh họa chung → khung gradient (không bao giờ vỡ layout)
+const chain_ = k => [...PHOTOS[k][0], G[PHOTOS[k][2]]];
+window.__imgErr = img => {
+  const f = img.closest('figure'), list = JSON.parse(f.dataset.src), i = (+f.dataset.i || 0) + 1;
+  if (i < list.length) { f.dataset.i = i; img.src = list[i]; } else { f.classList.add('noimg'); img.remove(); }
+};
+const ph = (k, cls = '') => { const L = chain_(k); return `<figure class="ph ${cls}" data-i="0" data-src='${JSON.stringify(L)}'><img src="${L[0]}" alt="${PHOTOS[k][1]}" referrerpolicy="no-referrer" onerror="__imgErr(this)"></figure>`; };
+
+const nodes = [
+  { id: 'core', tier: 1, x: 880, y: 60, label: ['Traphaco'] },
+  { id: 'logi', tier: 2, x: 125, y: 240, shape: 'h', label: ['Traphaco', 'Pharma'] },
+  { id: 'chinhanh', tier: 2, x: 395, y: 240, label: ['Chi nhánh', 'OTC'] },
+  { id: 'sub', tier: 2, x: 655, y: 240, label: ['Công ty con', 'phân phối vùng'] },
+  { id: 'distr', tier: 2, x: 1180, y: 240, label: ['Nhà thầu', 'phân phối'] },
+  { id: 'otc', tier: 3, x: 395, y: 430, label: ['OTC', 'Nhà thuốc'] },
+  { id: 'modern', tier: 3, x: 695, y: 430, label: ['OTC', 'Chuỗi hiện đại'] },
+  { id: 'ecom', tier: 3, x: 975, y: 430, label: ['OTC', 'Online (TMĐT)'] },
+  { id: 'etc', tier: 3, x: 1300, y: 430, label: ['ETC', 'Đấu thầu'] },
+  { id: 'pharm', tier: 4, x: 395, y: 620, label: ['Nhà thuốc', '(hơn 30.000)'] },
+  { id: 'chains', tier: 4, x: 695, y: 620, label: ['Chuỗi nhà thuốc', 'lớn'] },
+  { id: 'online', tier: 4, x: 975, y: 620, label: ['Người mua', 'trực tuyến'] },
+  { id: 'hosp', tier: 4, x: 1300, y: 620, label: ['Bệnh viện,', 'cơ sở điều trị'] }
+];
+const edges = [
+  { a: 'core', b: 'logi', kind: 'l' }, { a: 'core', b: 'chinhanh', kind: 'v' }, { a: 'core', b: 'sub', kind: 'v' }, { a: 'core', b: 'distr', kind: 'v' },
+  { a: 'logi', b: 'chinhanh', kind: 'l' }, { a: 'chinhanh', b: 'otc', kind: 'v' }, { a: 'sub', b: 'otc', kind: 't' },
+  { a: 'core', b: 'modern', kind: 'v' }, { a: 'core', b: 'ecom', kind: 'v' }, { a: 'core', b: 'etc', kind: 'v' }, { a: 'distr', b: 'etc', kind: 'v' },
+  { a: 'otc', b: 'pharm', kind: 'v' }, { a: 'modern', b: 'chains', kind: 'v' }, { a: 'ecom', b: 'online', kind: 'v' }, { a: 'etc', b: 'hosp', kind: 'v' }
+];
+const branches = [
+  { id: 'otc', short: 'Nhà thuốc', nodes: ['core', 'logi', 'chinhanh', 'sub', 'otc', 'pharm'] },
+  { id: 'modern', short: 'Chuỗi', nodes: ['core', 'modern', 'chains'] },
+  { id: 'ecom', short: 'Online', nodes: ['core', 'ecom', 'online'] },
+  { id: 'etc', short: 'ETC', nodes: ['core', 'distr', 'etc', 'hosp'] },
+  { id: 'otcall', short: 'Cả OTC', nodes: ['core', 'logi', 'chinhanh', 'sub', 'otc', 'pharm', 'modern', 'chains', 'ecom', 'online'] }
+];
+const DATA = {
+  channel: [{ label: 'OTC 2021', v: 2108 }, { label: 'OTC 2025', v: 2531, hl: 1 }, { label: 'ETC 2021', v: 149 }, { label: 'ETC 2025', v: 267, hl: 1 }],
+  cpbh: [{ label: 'CPBH 2023', v: 614.4 }, { label: 'CPBH 2024', v: 625.0 }, { label: 'CPBH 2025', v: 758.0, hl: 1 }]
+};
+const SN = ['Traflon 500', 'Bộ sản phẩm trúng thầu Hải Dương', 'Gói dược liệu Quảng Ngãi', 'Tân dược BE, first generic', 'Sản phẩm độc quyền cho chuỗi', 'Boganic và đông dược khác'];
+const CH = ['ETC + OTC', 'ETC qua nhà thầu', 'ETC trực tiếp', 'ETC (định hướng)', 'OTC chuỗi', 'Chưa đủ dữ liệu'];
+const ARENA = [
+  { a: 'Nhà thuốc OTC', p: 'Cạnh tranh gia tăng', r: 'Tri ân, lớp CME, chăm sóc số' },
+  { a: 'Chuỗi hiện đại', p: 'Kênh hiện đại tăng nhanh', r: 'Sản phẩm độc quyền, hợp tác' },
+  { a: 'Online', p: 'Thương mại điện tử tăng nhanh', r: 'Gian hàng chính hãng' },
+  { a: 'Thầu ETC', p: 'Đua giá thầu generic', r: 'BE, first generic' }
+];
+const FACTORS = [
+  { id: 'market', name: 'Thị trường', msg: 'Ba nhóm khách hàng, ba cách tiếp cận.', viz: 'channel', th: 'Khách hàng đông, phân tán: cần kênh phủ rộng.', ph: 'market',
+    cap: 'Doanh số theo kênh (tỷ đồng). 2021–2025: OTC +20%, ETC +79% (nhóm tính từ bảng doanh số).', key: ['30.000+ nhà thuốc · 1.000+ cơ sở điều trị', 'Chuỗi +23% · sàn TMĐT +285%'] },
+  { id: 'product', name: 'Sản phẩm', msg: 'Mỗi sản phẩm một đường đi riêng.', viz: 'matrix', th: 'Thuốc cần bảo quản, tư vấn: kiểm soát chặt.', ph: 'lab1',
+    cap: 'Chỉ liệt kê sản phẩm có căn cứ trong nguồn.', key: ['Đông dược 61% · tân dược 39%', 'Traflon 500 đi song hành ETC và OTC'] },
+  { id: 'company', name: 'Doanh nghiệp', msg: 'Tự kiểm soát kênh tốt hơn, nhưng chi phí tăng.', viz: 'cpbh', th: 'Doanh nghiệp mạnh: tự kiểm soát kênh.', ph: 'daewoong',
+    cap: 'Chi phí bán hàng (tỷ đồng). Tỷ lệ trên doanh thu thuần: 26,7% → 26,6% → 28,5% (nhóm tự tính).', key: ['Chi phí bán hàng +21%, doanh thu +13%', 'Lập Traphaco Pharma · số kho −21%'] },
+  { id: 'competition', name: 'Cạnh tranh, môi trường', msg: 'Chọn kênh theo khả năng khác biệt.', viz: 'arena', th: 'Đối thủ, pháp luật: phải điều chỉnh kênh.', ph: 'retail',
+    cap: 'Áp lực cạnh tranh và phản ứng của Traphaco theo từng kênh.', key: ['Thầu generic: đua giá', 'Luật Dược, đấu thầu: ngày càng chặt'] }
+];
+const PROS = [
+  { fig: '30.000+', nm: 'Bao phủ rộng, kênh đa dạng', ln: 'nhà thuốc; thêm chuỗi, online và ETC' },
+  { fig: '−21%', nm: 'Logistics tách riêng, một đầu mối', ln: 'số kho sau khi gom logistics' },
+  { fig: 'Song hành', tx: 1, nm: 'Phối hợp OTC và ETC, kiểm soát bằng dữ liệu', ln: 'tách đội ngũ, dữ liệu liên thông' }
+];
+const CONS = [
+  { fig: '+21%', nm: 'Chi phí bán hàng tăng nhanh hơn doanh thu', ln: 'trong khi doanh thu chỉ tăng 13%' },
+  { fig: '164,5', nm: 'Tồn kho và công nợ cần theo dõi', ln: 'ngày tồn kho (2021: 132,2); phải thu 48,2 ngày' },
+  { fig: '≈90%', nm: 'Doanh thu tập trung OTC', ln: 'dữ liệu về trung gian chưa đủ' }
+];
+const ROUNDS = [
+  { title: 'Vòng 1 · Khái niệm', q: 'Kênh phân phối là gì?', opts: ['Tập hợp tổ chức đưa sản phẩm từ nhà sản xuất đến người dùng', 'Chỉ là hệ thống kho bãi của doanh nghiệp', 'Chương trình khuyến mãi cho người mua'], a: 0,
+    notes: ['Đúng: kênh là cả tập hợp tổ chức, cá nhân tham gia đưa sản phẩm tới người dùng.', 'Kho bãi chỉ là một chức năng (logistics) trong kênh, không phải toàn bộ kênh.', 'Khuyến mãi là hoạt động xúc tiến, không phải kênh phân phối.'],
+    why: 'Với Traphaco, kênh gồm OTC (nhà thuốc, chuỗi, thương mại điện tử) và ETC (bệnh viện qua đấu thầu).' },
+  { title: 'Vòng 2 · Cấp trung gian', q: 'Nhà sản xuất, nhà phân phối, nhà thuốc, người mua. Đây là kênh mấy cấp?', opts: ['Kênh trực tiếp', 'Kênh một cấp', 'Kênh hai cấp'], a: 2,
+    notes: ['Kênh trực tiếp không có trung gian nào.', 'Kênh một cấp chỉ có một trung gian.', 'Đúng: có hai trung gian (nhà phân phối và nhà thuốc) nên là kênh hai cấp.'],
+    why: 'Ở ETC, Traphaco có hai cách vào thầu: trực tiếp (không trung gian) hoặc qua nhà thầu phân phối (thêm một trung gian).' },
+  { title: 'Vòng 3 · Vai trò thành viên', q: 'Một đơn vị chỉ lo kho vận, giao hàng, thu tiền thay doanh nghiệp. Đó là gì?', opts: ['Nhà bán buôn mua đứt hàng', 'Đơn vị logistics', 'Đại lý hưởng hoa hồng'], a: 1,
+    notes: ['Nhà bán buôn mua hàng về rồi tự bán lại; vai trò khác.', 'Đúng: logistics làm dịch vụ kho vận, giao nhận, không mua bán lại hàng.', 'Đại lý nhận hoa hồng khi bán hộ, không chuyên lo kho vận.'],
+    why: 'Traphaco Pharma được mô tả là trung tâm xử lý đơn hàng và logistics (kho vận, giao hàng, thu tiền); báo cáo chưa nêu có mua bán lại hay không.' },
+  { title: 'Vòng 4 · OTC và ETC', q: 'Thuốc kê đơn bán cho bệnh viện qua đấu thầu thường được gọi là kênh gì?', opts: ['Kênh OTC', 'Kênh ETC', 'Kênh thương mại điện tử'], a: 1,
+    notes: ['OTC là thuốc không kê đơn, bán chủ yếu qua nhà thuốc.', 'Đúng: ETC là kênh thuốc kê đơn dùng tại bệnh viện, cơ sở điều trị, mua qua đấu thầu.', 'Thương mại điện tử là phương thức bán hàng, không phải cách phân loại kênh theo loại thuốc.'],
+    why: 'Traphaco vận hành cả hai: OTC khoảng 90% và ETC khoảng 10% theo báo cáo thường niên.' },
+  { title: 'Vòng 5 · Yếu tố chọn kênh', q: 'Sản phẩm cần bác sĩ, dược sĩ tư vấn chuyên môn ảnh hưởng thế nào đến chọn kênh?', opts: ['Không ảnh hưởng, chỉ có giá quyết định', 'Ưu tiên kênh có bác sĩ, dược sĩ như bệnh viện, nhà thuốc', 'Luôn bán trực tiếp qua sàn online'], a: 1,
+    notes: ['Giá quan trọng nhưng không thay được yêu cầu chuyên môn.', 'Đúng: kênh phải có người tư vấn đúng chuyên môn.', 'Online thuận tiện nhưng thiếu tư vấn trực tiếp; không phải lựa chọn mặc định.'],
+    why: 'Traphaco có hội nghị chuyên ngành cho bác sĩ (ETC) và lớp CME cho dược sĩ nhà thuốc (OTC). Đây là yếu tố sản phẩm của câu hỏi 2.' }
+];
+
+/* =====================================================================
+   MINI GAME (giữ nguyên logic gốc; "Liên hệ thực tế" hiển thị ngay trong khung, không popup)
+   ===================================================================== */
+class DistributionChallenge {
+  constructor(root, rounds, hooks = {}) {
+    this.hooks = hooks; this.r = root; this.rounds = rounds; this.state = 'intro'; this.update(); this.sel = -1;
+    root.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const a = b.dataset.a;
+      if (a === 'start' || a === 'again') this.reset(true);
+      else if (a === 'opt') this.answer(+b.dataset.i);
+      else if (a === 'next') this.next();
+      else if (a === 'quit') this.reset(false);
+      else if (a === 'cont') this.hooks.onContinue?.();
+      else if (a === 'more') { const w = this.r.querySelector('.why'); if (w) w.hidden = !w.hidden; }
+    });
+  }
+  update() { this.hooks.onUpdate?.(this.score || 0, Math.min((this.i || 0) + 1, this.rounds.length), this.state, this.res || []); }
+  key(e) {
+    const k = e.key;
+    if (this.state === 'intro') { if (k === 'Enter') { this.reset(true); return true; } return false; }
+    if (this.state === 'end') { if (k === 'Enter') { this.reset(true); return true; } if (k === 'Escape') { this.reset(false); return true; } return false; }
+    if (k === 'Escape') { this.reset(false); return true; }
+    if (this.state === 'q') {
+      if (k === 'ArrowRight' || k === 'ArrowDown') this.mark((this.sel + 1) % 3);
+      else if (k === 'ArrowLeft' || k === 'ArrowUp') this.mark((this.sel + 2) % 3);
+      else if (k === 'Enter') { if (this.sel >= 0) this.answer(this.sel); }
+      else if (k >= '1' && k <= '3') this.answer(+k - 1);
+      else if (k !== ' ') return false;
+      return true;
+    }
+    if (k === 'Enter' || k === ' ' || k === 'ArrowRight') this.next(); else if (k !== 'ArrowLeft') return false;
+    return true;
+  }
+  mark(i) { this.sel = i; this.r.querySelectorAll('.opt').forEach((b, j) => b.classList.toggle('sel', j === i)); }
+  reset(go) { this.i = 0; this.score = 0; this.res = []; go ? this.ask() : this.intro(); }
+  intro() {
+    this.state = 'intro'; this.update();
+    this.r.innerHTML = `<h2>Distribution Challenge</h2><p class="lead">${this.rounds.length} vòng ôn tập · tối đa 300 điểm. Chọn đáp án và xem giải thích sau mỗi câu.</p><button class="btn" data-a="start">Bắt đầu (Enter)</button>`;
+  }
+  ask() {
+    const R = this.rounds[this.i]; this.state = 'q'; this.sel = -1; this.update();
+    this.r.innerHTML = `<p class="tag">${R.title} · ${this.score} điểm</p><h3 class="gq">${R.q}</h3><div class="opts">${R.opts.map((o, i) => `<button class="opt" data-a="opt" data-i="${i}"><b>${i + 1}</b>${o}</button>`).join('')}</div><div class="fb"></div><button class="quit" data-a="quit">Thoát game (Esc)</button>`;
+  }
+  answer(i) {
+    if (this.state !== 'q') return; this.state = 'fb';
+    const R = this.rounds[this.i], ok = i === R.a, max = 300 / this.rounds.length, pts = ok ? max : 0;
+    this.res[this.i] = ok ? 'ok' : 'no'; this.score += pts;
+    this.r.querySelectorAll('.opt').forEach((b, j) => { b.disabled = true; b.classList.toggle('ok', j === R.a); b.classList.toggle('no', j === i && !ok); });
+    const last = this.i === this.rounds.length - 1, fb = this.r.querySelector('.fb'), strip = t => t.replace(/^Đúng: /, '');
+    fb.innerHTML = `<p><b>${ok ? `Chính xác. +${pts} điểm.` : 'Chưa tối ưu. +0 điểm.'}</b> ${!ok ? R.notes[i] : ''}</p><p><b>Đáp án đúng:</b> ${strip(R.notes[R.a])}</p><p class="why" hidden><b>Liên hệ thực tế.</b> ${R.why}</p><div class="btns"><button class="btn" data-a="next">${last ? 'Xem kết quả' : 'Vòng tiếp'} (Enter)</button><button class="btn ghost" data-a="more">Liên hệ thực tế</button></div>`;
+    this.update();
+    window.gsap?.from(fb, { y: 24, autoAlpha: 0, duration: .5, ease: 'power3.out' });
+    window.gsap?.fromTo(this.r.querySelector('.opt.ok'), { scale: 1.03 }, { scale: 1, duration: .5, ease: 'elastic.out(1,.5)' });
+  }
+  next() {
+    if (this.state !== 'fb') return;
+    if (++this.i < this.rounds.length) return this.ask();
+    this.state = 'end'; this.update();
+    const rate = this.score >= 250 ? 'Xuất sắc' : this.score >= 150 ? 'Khá' : 'Cần ôn lại';
+    this.r.innerHTML = `<p class="tag">Kết quả · ${rate}</p><h2 class="final">${this.score}<small>/300</small></h2><p class="gend">Qua những tình huống vừa rồi, chúng ta đã cùng nhìn lại một số vấn đề liên quan đến hoạt động phân phối. Tuy nhiên, để hiểu rõ vì sao doanh nghiệp lựa chọn những cách thức phân phối khác nhau, trước tiên chúng ta cần hệ thống lại nền tảng lý thuyết.</p><div class="btns"><button class="btn" data-a="again">Chơi lại (Enter)</button><button class="btn ghost" data-a="quit">Trở về (Esc)</button><button class="btn ghost" data-a="cont">Sang Review →</button></div>`;
+    window.gsap?.from(this.r.querySelector('.final'), { scale: .6, autoAlpha: 0, duration: .8, ease: 'back.out(1.6)' });
+  }
+}
+
+/* =====================================================================
+   HELPERS & SCENES
+   ===================================================================== */
+const hbars = (rows, { fmt = v => v } = {}) => {
+  const w = 600, m = Math.max(...rows.map(r => r.v)), rh = 62, lw = 190, bw = w - lw - 110;
+  return `<svg viewBox="0 0 ${w} ${rows.length * rh + 4}" class="chart" role="img">${rows.map((r, i) => {
+    const y = i * rh + 4, len = Math.max(4, r.v / m * bw);
+    return `<text x="${lw - 12}" y="${y + 38}" class="cl">${r.label}</text><rect class="cb${r.hl ? ' hl' : ''}" x="${lw}" y="${y + 8}" width="${len}" height="40" rx="9"/><text x="${lw + len + 12}" y="${y + 38}" class="cv">${fmt(r.v)}</text>`;
+  }).join('')}</svg>`;
+};
+const VIZ = {
+  channel: () => hbars(DATA.channel, { fmt: v => v.toLocaleString('vi-VN') }),
+  cpbh: () => hbars(DATA.cpbh, { fmt: v => v.toLocaleString('vi-VN', { minimumFractionDigits: 1 }) }),
+  matrix: () => `<div class="pm"><div class="h">Sản phẩm</div><div class="h">Kênh</div>${SN.map((s, i) => `<div class="n">${s}</div><div>${CH[i]}</div>`).join('')}</div>`,
+  arena: () => `<div class="arena"><div class="h">Kênh</div><div class="h">Áp lực</div><div class="h">Traphaco</div>${ARENA.map(r => `<div class="a">${r.a}</div><div>${r.p}</div><div>${r.r}</div>`).join('')}</div>`
+};
+// Chuyển động ảnh dùng chung: ảnh hiện dần theo kiểu mở khung + zoom nhẹ (giống photo-mosaic cũ)
+const photoIn = (el, gsap, delay = .25) => {
+  if (!gsap) return;
+  gsap.fromTo(el.querySelectorAll('.ph'), { clipPath: 'inset(0 0 100% 0)', y: 24, scale: .97 }, { clipPath: 'inset(0 0 0% 0)', y: 0, scale: 1, duration: .95, stagger: .14, delay, ease: 'power3.out', clearProps: 'clipPath,transform' });
+  gsap.fromTo(el.querySelectorAll('.ph img'), { scale: 1.12 }, { scale: 1, duration: 1.8, delay, ease: 'power2.out' });
+};
+const base = (id, cls, html, extra = {}) => ({
+  id, part: 3, hint: '', className: cls, title: id, html: () => html,
+  anchor: el => el.querySelector('.ph') || el.querySelector('h2'),
+  timeline: (el, gsap) => photoIn(el, gsap), ...extra
+});
+const R = (...a) => a.map((x, i) => `<div data-reveal>${x}</div>`).join('');
+
+const opening = {
+  id: 'opening', part: 0, hint: '', className: 's-opening', title: 'Đặt vấn đề',
+  html: () => `<div>
+    <h1 data-reveal>Traphaco<span>Phân tích kênh phân phối</span></h1>
+    <ol class="qs"><li data-reveal><b>1</b>Traphaco đang dùng những kênh nào?</li><li data-reveal><b>2</b>Vì sao chọn cấu trúc kênh này?</li></ol>
+    <p class="agenda" data-reveal><span>1 · Mini game · 5 phút</span><span>2 · Review · 5 phút</span><span>3 · Hai câu hỏi · 10 phút</span></p>
+    <button class="btn" id="start" data-reveal>Bắt đầu Phần 1</button></div>${ph('hoinghi', 'hero')}`,
+  anchor: el => el.querySelector('.ph.hero'),
+  timeline: (el, gsap) => photoIn(el, gsap, .5),
+  mount(el, ctx) {
+    el.querySelector('#start').onclick = () => ctx.manager.next();
+    el.addEventListener('mousemove', e => {
+      const G = window.gsap; if (!G || !el.classList.contains('active')) return;
+      const x = e.clientX / innerWidth - .5, y = e.clientY / innerHeight - .5, p = el.querySelector('.ph.hero img');
+      if (p) G.to(p, { x: x * 16, y: y * 16, duration: .8 });
+    });
+  }
+};
+
+const miniGame = {
+  id: 'game', part: 1, hint: '5 phút', className: 's-game', title: 'Distribution Challenge',
+  html: () => `<div class="gleft" data-reveal><div class="gr">Vòng <span class="rn">1</span>/5</div><div class="gs">0</div><div class="gm">/ 300 điểm</div><div class="gdots">${ROUNDS.map(() => '<i></i>').join('')}</div></div><div id="game" data-reveal></div>`,
+  mount(el, ctx) {
+    const gs = el.querySelector('.gs'), rn = el.querySelector('.rn'), dots = [...el.querySelectorAll('.gdots i')];
+    this.game = new DistributionChallenge(el.querySelector('#game'), ROUNDS, {
+      onContinue: () => ctx.manager.nextPart(),
+      onUpdate: (score, round, state, res) => { gs.textContent = score; rn.textContent = round; dots.forEach((d, i) => { d.className = res[i] || (i + 1 === round && state !== 'intro' && state !== 'end' ? 'cur' : ''); }); }
+    });
+  },
+  anchor: el => el.querySelector('.gs'),
+  onEnter() { this.game.reset(false); },
+  handleKey(e) { return this.game.key(e); }
+};
+
+const head = (n, title, sub = '') => `<header class="rvhead" data-reveal><div class="eyebrow">Phần 2 · Ôn tập ${n}/4</div><h2>${title}</h2>${sub ? `<p class="rvsub">${sub}</p>` : ''}</header>`;
+const chain = (a, sm = '') => `<div class="chain ${sm}">${a.map((x, i) => `${i ? '<span class="ar">→</span>' : ''}<div class="n">${x}</div>`).join('')}</div>`;
+const rvDef = (id, html, k) => ({ id, part: 2, hint: '', className: 's-rv s-ph', title: id, html: () => `<div class="main">${html}</div>${ph(k, 'side')}`, anchor: el => el.querySelector('h2'), timeline: (el, gsap) => photoIn(el, gsap) });
+const review = [
+  rvDef('rv1', `${head(1, 'Kênh phân phối đưa sản phẩm đến thị trường mục tiêu', 'Từ nhà sản xuất đến người tiêu dùng cuối cùng hoặc người dùng doanh nghiệp.')}
+    <div class="rvbody"><div data-reveal>${chain(['Nhà sản xuất', 'Nhà buôn bán', 'Nhà bán lẻ', 'Người tiêu dùng'])}</div>
+    <div class="two" data-reveal><section><h3>Thành viên chính</h3><div class="pills"><span>Nhà sản xuất</span><span>Nhà buôn bán</span><span>Nhà bán lẻ</span></div><p>Nhà buôn bán có quyền sở hữu hàng hóa hoặc là đại lý. Nhà bán lẻ bán cho cá nhân và hộ gia đình.</p></section>
+    <section><h3>Đơn vị hỗ trợ</h3><div class="pills"><span>Tổ chức tài chính</span><span>Kho công cộng</span><span>Hãng vận tải</span></div><p>Hỗ trợ nguồn vốn, nơi lưu hàng, chi phí vận chuyển và quy mô tồn kho.</p></section></div></div>`, 'pharmacy'),
+  rvDef('rv2', `${head(2, 'Từ hệ thống thông thường đến marketing dọc', 'Marketing dọc phối hợp các thành viên thành một hệ thống thống nhất.')}
+    <div class="rvbody"><div class="cmp" data-reveal>
+    <div class="col"><div class="lab">HỆ THỐNG THÔNG THƯỜNG</div>${chain(['Sản xuất', 'Buôn bán', 'Bán lẻ'], 'sm')}<p class="sub" style="margin-top:22px">Các thành viên hoạt động riêng lẻ.</p></div>
+    <div class="col v"><div class="lab">HỆ THỐNG MARKETING DỌC</div><div class="core">Một hệ thống thống nhất</div><div class="sub">Quản lý tập trung · phối hợp hoạt động</div><div class="ben"><span>Giảm mâu thuẫn</span><span>Tăng đàm phán</span><span>Giảm dịch vụ trùng lặp</span><span>Tiết kiệm chi phí</span></div></div></div></div>`, 'warehouse'),
+  rvDef('rv2b', `${head(3, 'Ba hình thức marketing dọc')}
+    <div class="rvbody"><div class="nums" data-reveal><div class="r"><i>01</i><div><b>Công ty</b><span>Các giai đoạn sản xuất – phân phối cùng một chủ sở hữu; liên kết xuôi hoặc ngược.</span></div></div>
+    <div class="r"><i>02</i><div><b>Quản lý</b><span>Một thành viên dẫn dắt nhờ quy mô và năng lực.</span></div></div>
+    <div class="r"><i>03</i><div><b>Hợp đồng</b><span>Các thành viên độc lập thỏa thuận để tiết kiệm chi phí, bán được nhiều hơn.</span></div></div></div></div>`, 'factory'),
+  rvDef('rv3', `${head(4, 'Thiết kế kênh phân phối trong bốn bước', 'Kênh phải phù hợp với mục tiêu doanh nghiệp và các hoạt động marketing khác.')}
+    <div class="rvbody"><div class="nums four" data-reveal><div class="r"><i>01</i><div><b>Cụ thể hóa vai trò</b><span>Kênh dùng để thâm nhập hay tấn công thị trường?</span></div></div>
+    <div class="r"><i>02</i><div><b>Lựa chọn hình thức kênh</b><span>Có cần trung gian? Dùng loại trung gian nào?</span></div></div>
+    <div class="r"><i>03</i><div><b>Xác định cường độ phân phối</b><span>Mức độ sử dụng trung gian ở từng khu vực.</span></div></div>
+    <div class="r"><i>04</i><div><b>Chọn thành viên cụ thể</b><span>Dựa trên thị trường, sản phẩm, doanh nghiệp và môi trường.</span></div></div></div></div>`, 'meeting')
+];
+
+/* ---- PHẦN PHÂN TÍCH ---- */
+const sectionOpen = base('sec1', 's-section', `<div><div class="eyebrow" data-reveal>Phần 3 · Vận dụng</div><h2 data-reveal>Phân tích kênh phân phối <em>Traphaco</em></h2><p class="lead" data-reveal>Thuốc đi từ nhà máy đến người dùng bằng những con đường nào?</p>
+  <div class="q" data-reveal><div><b>1</b>Traphaco dùng những kênh nào?</div><div><b>2</b>Vì sao chọn cấu trúc kênh này?</div></div></div>${ph('sanpham')}`,
+  { mount(el) { el.addEventListener('mousemove', e => { const G = window.gsap; if (!G || !el.classList.contains('active')) return; const p = el.querySelector('.ph img'); if (p) G.to(p, { x: (e.clientX / innerWidth - .5) * -18, y: (e.clientY / innerHeight - .5) * -18, duration: .8 }); }); } });
+
+const N = Object.fromEntries(nodes.map(n => [n.id, n]));
+const NW = 230, NH = 84;
+const ePath = (a, b, arc) => {
+  if (arc) return `M${a.x + NW / 2} ${a.y} C1560 ${a.y} 1560 ${b.y} ${b.x + NW / 2} ${b.y}`;
+  if (a.y === b.y) return `M${a.x + NW / 2} ${a.y} L${b.x - NW / 2} ${b.y}`;
+  const y1 = a.y + NH / 2, y2 = b.y - NH / 2, m = (y1 + y2) / 2;
+  return `M${a.x} ${y1} C${a.x} ${m} ${b.x} ${m} ${b.x} ${y2}`;
+};
+const bOf = ids => branches.filter(b => ids.every(i => b.nodes.includes(i))).map(b => b.id).join(' ');
+const network = {
+  id: 'network', part: 3, hint: '', className: 's-network', title: 'Câu hỏi 1: Cấu trúc kênh',
+  html: () => `<div class="nhead" data-reveal><div><div class="eyebrow">Câu hỏi 1 · Cấu trúc kênh</div><h2 style="margin-top:12px">Mạng lưới phân phối Traphaco</h2></div>
+    <div class="legend"><span><i></i>Bán hàng</span><span><i class="d"></i>Logistics</span><span><i class="t"></i>Giả định của nhóm</span></div></div>
+    <svg viewBox="0 0 1560 700" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Sơ đồ mạng lưới phân phối Traphaco theo bốn tầng">
+    ${edges.map((e, i) => { const a = N[e.a], b = N[e.b], d = ePath(a, b, e.a === 'core' && e.b === 'etc'); return `<g class="edge ${e.kind}" data-t="${b.tier}" data-b="${bOf([e.a, e.b])}"><path id="e${i}" class="eb" d="${d}" fill="none"/><path class="ef" d="${d}" fill="none"/>${e.kind === 'v' ? `<circle class="pkt" r="7"><animateMotion dur="${4 + i % 3}s" begin="${(-i * .9).toFixed(1)}s" repeatCount="indefinite"><mpath href="#e${i}"/></animateMotion></circle>` : ''}</g>`; }).join('')}
+    ${nodes.map(n => { const w = n.tier === 1 ? 290 : NW; return `<g class="node tier${n.tier}${n.shape === 'h' ? ' logi' : ''}" data-id="${n.id}" data-b="${bOf([n.id])}"><rect x="${n.x - w / 2}" y="${n.y - NH / 2}" width="${w}" height="${NH}" rx="20"/>${n.label.map((l, i) => `<text x="${n.x}" y="${n.y + (n.label.length === 1 ? 14 : -5 + i * 32)}">${l}</text>`).join('')}</g>`; }).join('')}
+    </svg>`,
+  mount(el, ctx) { this.el = el; this.ctx = ctx; this.cur = ''; },
+  pick(id) {
+    const el = this.el; this.cur = id;
+    el.querySelectorAll('svg [data-b]').forEach(x => x.classList.toggle('dim', !!id && !x.dataset.b.split(' ').includes(id)));
+  },
+  anchor: el => el.querySelector('.node[data-id="core"] rect'),
+  timeline(el, gsap) {
+    el.querySelector('svg').unpauseAnimations?.();
+    this.pick(''); if (!gsap) return;
+    this.tl?.kill();
+    const q = s => el.querySelectorAll(s), tl = gsap.timeline({ delay: .5 }); this.tl = tl;
+    gsap.set(q('.node'), { opacity: 0 }); gsap.set(q('.ef,.pkt'), { opacity: 0 });
+    q('.eb').forEach(p => { const L = p.getTotalLength(); p.style.strokeDasharray = L; p.style.strokeDashoffset = L; });
+    tl.to(q('.tier1'), { opacity: 1, duration: .5 });
+    [2, 3, 4].forEach(t => {
+      tl.to(q(`.edge[data-t="${t}"] .eb`), { strokeDashoffset: 0, duration: .7, ease: 'power2.inOut', stagger: .08 })
+        .to(q(`.tier${t}`), { opacity: 1, duration: .45, stagger: .08 }, '-=.25');
+    });
+    tl.to(q('.ef,.pkt'), { opacity: 1, duration: .5 }).add(() => q('.eb').forEach(p => { p.style.strokeDasharray = ''; p.style.strokeDashoffset = ''; }))
+      .add(() => gsap.set(q('.node,.ef,.pkt'), { clearProps: 'opacity' }));
+  },
+  onExit(el) { this.tl?.kill(); el.querySelector('svg').pauseAnimations?.(); this.pick(''); },
+  handleKey(e) {
+    if (e.key >= '0' && e.key <= String(branches.length)) { this.pick(e.key === '0' ? '' : branches[+e.key - 1].id); return true; }
+    if (e.key === 'Escape' && this.cur) { this.pick(''); return true; }
+    return false;
+  }
+};
+
+const otcSlide = base('otc', 's-split', `<div class="txt"><div class="eyebrow" data-reveal>Câu hỏi 1 · Kênh OTC</div><h2 data-reveal>Nhà thuốc là nền của kênh <em>OTC</em></h2>
+  <div class="nums three" data-reveal>
+   <div class="r"><i>≈90%</i><div><b>doanh thu từ kênh OTC</b></div></div>
+   <div class="r"><i>30.000+</i><div><b>khách hàng nhà thuốc</b><span>trên toàn quốc</span></div></div>
+   <div class="r"><i>3</i><div><b>chi nhánh cấp 1</b><span>Bắc, Trung, Nam; đã xóa 26 chi nhánh cấp 2. Chi nhánh là đơn vị của chính Traphaco.</span></div></div></div>
+  <p class="note" data-reveal style="margin-top:22px"><b>Chưa xác minh:</b> tên và số lượng đối tác OTC khu vực.</p></div>${ph('duocsi')}`);
+const chainSlide = base('chain', 's-duo', `<div data-reveal><div class="eyebrow">Câu hỏi 1 · Kênh OTC</div><h2 style="margin-top:18px">Chuỗi hiện đại và online mở rộng tiếp cận</h2></div>
+  <div class="duo"><div class="it">${ph('retail')}<div data-reveal><div class="big">+23%<small>kênh chuỗi, vượt 17% kế hoạch</small></div><h3>Chuỗi nhà thuốc hiện đại</h3><p>FPT Long Châu · Pharmacity · An Khang</p></div></div>
+  <div class="it">${ph('online')}<div data-reveal><div class="big">+285%<small>doanh thu sàn TMĐT 2025</small></div><h3>Online (thương mại điện tử)</h3><p>Gian hàng chính hãng: Shopee · Lazada · TikTok · Amazon</p></div></div></div>
+  <p class="note" data-reveal><b>Chưa xác minh:</b> ai giao hàng cho chuỗi và người mua online.</p>`);
+const etcSlide = base('etc', 's-split', `<div class="txt"><div class="eyebrow" data-reveal>Câu hỏi 1 · Kênh ETC</div><h2 data-reveal>ETC: vào thầu theo <em>hai cách</em></h2>
+  <div class="routes" data-reveal>
+   <div class="route"><div class="path">Traphaco <span class="arr">→</span> <span class="hl">Cơ sở y tế</span></div><p>Trúng thầu trực tiếp, ví dụ gói thuốc dược liệu Quảng Ngãi (3,018 tỷ đồng).</p></div>
+   <div class="route"><div class="path">Traphaco <span class="arr">→</span> Nhà thầu phân phối <span class="arr">→</span> <span class="hl">Cơ sở y tế</span></div><p>Sen Việt và ST. ANDREWS trúng thầu sản phẩm Traphaco, ví dụ gói Hải Dương.</p></div></div>
+  <div class="stats3" data-reveal><div><b>≈10%</b><span>doanh thu</span></div><div><b>+79%</b><span>doanh số 2021–2025</span></div><div><b>1.000+</b><span>cơ sở điều trị</span></div></div></div>${ph('hospital')}`);
+const logiSlide = base('logi', 's-logi s-ph', `<div class="main"><div data-reveal><div class="eyebrow">Câu hỏi 1 · Logistics</div><h2>Traphaco Pharma: đầu mối kho vận và đơn hàng</h2></div>
+  <div class="tline" data-reveal>
+   <div class="st"><b>02/07/2025</b><span>Lễ công bố</span></div><div class="st"><b>11/07/2025</b><span>Chính thức thành lập</span></div>
+   <div class="st"><b>19/08/2025</b><span>Đơn hàng đầu tiên</span></div><div class="st"><b>01/09/2025</b><span>Toàn bộ logistics-phân phối chuyển sang công ty này</span></div></div>
+  <div class="logifoot" data-reveal><div><b>100%</b><span>vốn Traphaco; vốn điều lệ 40 tỷ đồng</span></div><div><b>−21%</b><span>số kho sau khi gom về một đầu mối</span></div><div><b>Logistics</b><span>xử lý đơn, kho vận, giao hàng, thu tiền; không vẽ là cấp trung gian</span></div></div></div>${ph('warehouse', 'side')}`,
+  { anchor: el => el.querySelector('h2') });
+const a1Slide = base('a1', 's-a1 s-ph', `<div class="main"><div data-reveal><div class="eyebrow">Câu hỏi 1 · Trả lời</div><h2>Traphaco dùng những kênh nào?</h2></div>
+  <div class="a1grid"><div data-reveal><div class="bar2"><div class="o">OTC ≈ 90%</div><div class="e">ETC</div></div><div class="bar2cap"><span>Nhà thuốc · chuỗi · online</span><span>ETC ≈ 10%<br>Đấu thầu</span></div></div>
+  <div class="ans" data-reveal><div>Hai nhóm kênh: <b>OTC</b> khoảng 90% và <b>ETC</b> khoảng 10%.</div><div>OTC đi qua 3 chi nhánh cấp 1. ETC vào thầu trực tiếp hoặc qua nhà thầu phân phối.</div><div>Traphaco Pharma lo logistics và đơn hàng.</div></div></div></div>${ph('pharmacy', 'side')}`,
+  { anchor: el => el.querySelector('h2') });
+
+/* ---- Câu hỏi 2 ---- */
+const q2Intro = base('q2', 's-section', `<div><div class="eyebrow" data-reveal>Câu hỏi 2</div><h2 data-reveal>Vì sao chọn cấu trúc kênh này?</h2>
+  <div class="q" data-reveal>${FACTORS.map((f, i) => `<div><b>${i + 1}</b>${f.name}</div>`).join('')}</div></div>${ph('team')}`);
+
+const factorScene = (f, idx) => ({
+  id: 'fac-' + f.id, part: 3, hint: '', className: 's-fac', title: f.name,
+  html: () => `<div class="fl"><div class="eyebrow" data-reveal>Yếu tố ${idx + 1} · ${f.name}</div><h2 class="msg">${f.msg}</h2><p class="th" data-reveal>${f.th}</p>
+    <div class="viz" data-reveal>${VIZ[f.viz]()}<p class="cap">${f.cap}</p></div></div>
+    <div class="fr">${ph(f.ph)}<div class="keys" data-reveal>${f.key.map(k => `<div>${k}</div>`).join('')}</div></div>`,
+  anchor: el => el.querySelector('.ph'),
+  timeline(el, gsap) {
+    if (!gsap) return;
+    this.tl?.kill(); const t = gsap.timeline({ delay: .3 }); this.tl = t;
+    t.fromTo(el.querySelector('.msg'), { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: .8, ease: 'power3.inOut', clearProps: 'clipPath' })
+      .from(el.querySelectorAll('.cb'), { scaleX: 0, transformOrigin: 'left center', duration: .6, stagger: .08 }, '-=.2')
+      .from(el.querySelectorAll('.pm > div,.arena > div'), { opacity: 0, y: 10, stagger: .03, duration: .3 }, '-=.4');
+    photoIn(el, gsap, .5);
+  },
+  onExit() { this.tl?.kill(); }
+});
+
+const synth = (() => {
+  const F = ['Thị trường', 'Sản phẩm', 'Doanh nghiệp', 'Cạnh tranh'];
+  const ar = d => `<path class="sa" d="${d}" marker-end="url(#ah)"/>`;
+  return {
+    id: 'synth', part: 3, hint: '', className: 's-syn', title: 'Tổng hợp',
+    html: () => `<div data-reveal><div class="eyebrow">Câu hỏi 2 · Tổng hợp</div><h2 style="margin-top:16px" class="msg">Bốn yếu tố cùng định hình cấu trúc kênh</h2><p class="note">Sơ đồ phân tích của nhóm, không phải mô hình chính thức của Traphaco.</p></div>
+    <svg viewBox="0 0 1100 470" class="synth" role="img" aria-label="Bốn nhóm yếu tố dẫn tới cấu trúc kênh"><defs><marker id="ah" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#087B52"/></marker></defs>
+    ${F.map((f, i) => ar(`M225 ${55 + i * 120}C265 ${55 + i * 120} 275 235 305 235`)).join('')}${ar('M555 235H615')}${ar('M845 235H905')}
+    ${F.map((f, i) => `<g class="sb2"><rect x="10" y="${15 + i * 120}" width="215" height="80" rx="16"/><text x="117" y="${64 + i * 120}">${f}</text></g>`).join('')}
+    <g class="sc2"><rect x="305" y="20" width="250" height="430" rx="20"/><text class="hd" x="430" y="70">Yêu cầu</text><text class="hd" x="430" y="100">đối với kênh</text><text x="430" y="175">Độ phủ, ít tầng</text><text x="430" y="245">Chuẩn chất lượng</text><text x="430" y="315">Kiểm soát, chi phí</text><text x="430" y="385">Khác biệt</text></g>
+    <g class="sc3"><rect x="615" y="90" width="230" height="290" rx="20"/><text class="hd" x="730" y="140">Quyết định</text><text class="hd" x="730" y="170">chọn kênh</text><text x="730" y="240">OTC làm nền</text><text x="730" y="290">Chuỗi, online mở</text><text x="730" y="340">ETC phát triển</text></g>
+    <g class="sc2"><rect x="905" y="90" width="190" height="290" rx="20"/><text class="hd" x="1000" y="140">Cấu trúc</text><text class="hd" x="1000" y="170">kênh</text><text x="1000" y="240">OTC ≈ 90%</text><text x="1000" y="290">ETC ≈ 10%</text><text x="1000" y="340">Logistics</text><text x="1000" y="372">tập trung</text></g></svg>`,
+    anchor: el => el.querySelector('.msg'),
+    timeline(el, gsap) {
+      if (!gsap) return;
+      this.tl?.kill(); const t = gsap.timeline({ delay: .3 }); this.tl = t;
+      t.from(el.querySelectorAll('.sb2'), { opacity: 0, x: -20, stagger: .12, duration: .4 });
+      el.querySelectorAll('.sa').forEach(p => { const L = p.getTotalLength(); t.fromTo(p, { strokeDasharray: L, strokeDashoffset: L }, { strokeDashoffset: 0, duration: .45, onComplete: () => p.style.strokeDasharray = '' }, '>-.1'); });
+      t.from(el.querySelectorAll('.sc2,.sc3'), { opacity: 0, y: 14, stagger: .2, duration: .45 }, '-=1.2');
+    },
+    onExit() { this.tl?.kill(); }
+  };
+})();
+
+/* ---- Đánh giá & kết luận ---- */
+const cols = (id, eb, title, list, gold, key) => base(id, 's-cols s-ph', `<div class="main"><div data-reveal><div class="eyebrow">${eb}</div><h2>${title}</h2></div>
+  <div class="cols3${gold ? ' gold' : ''}">${list.map(c => `<div class="c" data-reveal><div class="fig${c.tx ? ' tx' : ''}">${c.fig}</div><div class="nm">${c.nm}</div><div class="ln">${c.ln}</div></div>`).join('')}</div></div>${ph(key, 'side')}`,
+  { anchor: el => el.querySelector('h2') });
+const concl = base('concl', 's-end s-ph', `<div class="main"><div data-reveal><div class="eyebrow">Kết luận</div><h2>OTC làm nền, chuỗi và online mở rộng, ETC phát triển bằng chất lượng; logistics tách riêng.</h2></div>
+  <div class="endg"><div data-reveal><b>Câu hỏi 1</b>OTC ≈ 90% · ETC ≈ 10%</div><div data-reveal><b>Câu hỏi 2</b>Thị trường, sản phẩm, doanh nghiệp, cạnh tranh cùng định hình kênh</div><div data-reveal><b>Nhận định</b>Từ phủ rộng sang quản trị kênh</div><div data-reveal><b>Cần cải thiện</b>Chi phí · tồn kho · công nợ · độ tập trung OTC</div></div>
+  <p class="finale" data-reveal>Thuốc tốt chỉ có giá trị khi đến đúng nơi, đúng lúc.</p></div>${ph('hoinghi', 'side')}`,
+  { anchor: el => el.querySelector('h2') });
+
+const closing = {
+  id: 'closing', part: 3, hint: '', className: 's-closing', title: 'Kết thúc',
+  html: () => `<div class="closing-card"><span class="closing-kicker" data-reveal>TRAPHACO · KÊNH PHÂN PHỐI</span><div class="closing-mark" data-reveal aria-hidden="true"><span></span><span></span><span></span></div><h1 data-reveal>Cảm ơn!</h1><p data-reveal>Hành trình sản phẩm không dừng ở nhà máy.<br><b>Kênh phân phối đưa giá trị đến đúng thị trường.</b></p><div class="closing-rule" data-reveal></div><small data-reveal>Q&amp;A · Trao đổi cùng giảng viên và các bạn</small><button class="btn ghost closing-replay" data-reveal>Xem lại từ đầu</button></div>`,
+  anchor: el => el.querySelector('h1'),
+  mount(el, ctx) { el.querySelector('.closing-replay').onclick = () => ctx.manager.go(0); }
+};
+
+const scenes = [
+  opening, miniGame, ...review,
+  sectionOpen, network, otcSlide, chainSlide, etcSlide, logiSlide, a1Slide,
+  q2Intro, ...FACTORS.map(factorScene), synth,
+  cols('pros', 'Đánh giá · Ưu điểm', 'Ba ưu điểm của cấu trúc kênh', PROS, 0, 'forbes'),
+  cols('cons', 'Đánh giá · Hạn chế', 'Ba hạn chế cần quản trị', CONS, 1, 'lab2'),
+  concl, closing
+];
+
+/* ---- Khởi động ---- */
+const orb = new Orb(), fx = new ParticleField(document.getElementById('fx'));
+const manager = new SceneManager(document.getElementById('stage'), scenes, { orb, fx });
+new Navigation(manager);
+window.__manager = manager;
+manager.go(0);
+</script>
+</body>
+</html>
